@@ -2,7 +2,7 @@
 
 dsh-superagent can receive work from a self-hosted Gitea instance. The Gitea Source is a separate plugin entry, `./gitea-watch`, and is disabled in the bundle until an operator enables it.
 
-> **Scope of this first integration.** The Gitea Source reads a repository, turns issues, pull-request conversations, reviews, and notifications into Triggers, replies through the Gitea API, and follows subscribed Threads. The deployment provider and the worker tooling (a `gh`-equivalent CLI and pull-request binding) are not part of this step; the source is exercised by `tests/gitea.spec.ts` and by the live check described below. See [006 Deployment](006-deployment.md) for the GitHub deployment it builds on.
+> **Scope.** The Source, the deployment provider, and a `gh`-compatible worker CLI (`gitea-gh`) are implemented. Pull-request lifecycle binding (a merged pull request ending its Ticket), CI reading, webhooks, and several repositories per instance are not.
 
 ## What it reads
 
@@ -21,6 +21,14 @@ dsh-superagent can receive work from a self-hosted Gitea instance. The Gitea Sou
 - Review-thread replies: `POST /repos/{owner}/{repo}/pulls/{index}/comments/{id}/replies`.
 - Every reply carries `<!-- dsh-superagent:<message id> -->`, so a retry recognises its own earlier comment instead of posting twice.
 - A reply to a deleted (410), missing (404), or locked Issue is reported as `gone`; any other failure is retried by the Outbox.
+
+## Deployment
+
+Setup chooses the Gitea deployment when the GitHub Source names no repository and no CLI, and the Gitea Source names an instance, repository, token file, and account. It then checks the token's account, the repository, and push access, writes `gitea-gh` under the state directory, and points the `gh` shim and the git credential helper at it. Workers call `gh` as usual; the wrapper maps `api`, `pr`, and `issue` to the Gitea API, and `auth git-credential` answers git with the agent's token.
+
+Requirements: git 2.32 or later, a token with repository read and write, and an account the token belongs to that may push to the repository. The account's email (or `<account>@<instance host>` when the profile has none) is the commit email.
+
+Enable the `dsh-superagent-gitea` plugin in the profile's patch (`disabled: false`) and restart before filling the Gitea card under Sources; the setup agent in [SETUP.md](../SETUP.md) covers the GitHub path only.
 
 ## Configuration
 
@@ -69,7 +77,7 @@ pnpm vitest run tests/gitea-live.spec.ts
 
 ## Next steps
 
-1. A deployment provider: resolve a Gitea repository and account in Setup, so the source runs without a GitHub deployment.
-2. Worker tooling: a `gh`-equivalent command backed by the Gitea API, and pull-request binding for Tickets.
+1. Pull-request lifecycle: bind a Gitea pull request to its Ticket, end the Ticket when it merges or closes, and send the terminal notice on other Channels.
+2. CI: read commit statuses and Gitea Actions runs the way the GitHub Source reads check runs.
 3. Optional webhooks: Gitea delivers `issues`, `issue_comment`, `pull_request`, and review events with an HMAC-SHA256 signature, which would remove the polling delay.
-4. CI: read commit statuses and Gitea Actions runs the way the GitHub Source reads check runs.
+4. Several repositories per instance, which today would need one deployment per repository.

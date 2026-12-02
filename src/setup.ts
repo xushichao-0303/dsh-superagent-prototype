@@ -1,7 +1,7 @@
 /** Structured startup and configuration errors with the settings location where the operator can fix them. */
 import { fill } from './infra/text.ts'
 
-export type SetupPlace = 'deployment' | 'github' | 'feishu'
+export type SetupPlace = 'deployment' | 'github' | 'gitea' | 'feishu'
 export const SETUP_PROBLEMS = {
   foreignFile: ['deployment', '{file} was not written by dsh-superagent; move it, or choose another state directory.'],
   gitTooOld: ['deployment', 'git does not read the github.com credential configuration dsh-superagent writes; dsh-superagent needs git 2.32 or later.'],
@@ -14,6 +14,13 @@ export const SETUP_PROBLEMS = {
   repositoryUnreadable: ['github', '@{account} cannot read {repository}.'],
   repositoryUnreported: ['github', 'The agent GitHub CLI did not return {repository}.'],
   repositoryReadOnly: ['github', '@{account} cannot push to {repository}.'],
+  giteaUnset: ['gitea', 'The Gitea Source names no instance, repository, token file, or account.'],
+  giteaTokenInvalid: ['gitea', 'The Gitea token file {file} must be an absolute path.'],
+  giteaUnauthorized: ['gitea', 'The Gitea token cannot read its account.'],
+  giteaAccountMismatch: ['gitea', 'The Gitea token belongs to @{login}, not @{account}.'],
+  giteaRepositoryUnreadable: ['gitea', '@{account} cannot read {repository} on the Gitea instance.'],
+  giteaRepositoryReadOnly: ['gitea', '@{account} cannot push to {repository} on the Gitea instance.'],
+  giteaGitTooOld: ['gitea', 'git does not read the Gitea credential configuration dsh-superagent writes; dsh-superagent needs git 2.32 or later.'],
   feishuCliFailed: ['feishu', 'The bot lark-cli does not work.'],
   feishuNoApp: ['feishu', 'auth status of the bot lark-cli did not report the app.'],
   feishuBotNotReady: ['feishu', 'The bot identity of app {app} is {status}; configure the app secret with lark-cli.'],

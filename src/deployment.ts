@@ -7,6 +7,8 @@ import s from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { runAsWorker, sameDirectory, withoutDirectory, workerBin } from './infra/environment.ts'
+import { Gitea } from './infra/gitea.ts'
+import { sameName } from './infra/text.ts'
 import { SetupError } from './setup.ts'
 
 const reason = (error: unknown): string => error instanceof Error ? error.message : String(error)
@@ -46,13 +48,25 @@ export const GithubAccountsSchema = z.object({
   repository: z.string().trim().regex(/^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?$/, 'owner/name').default(''),
   cli: z.string().trim().default(''),
 })
+export const GiteaAccountsSchema = z.object({
+  baseUrl: z.string().trim().regex(/^(https?:\/\/\S+)?$/, 'http(s)://host[:port]').default(''),
+  repository: z.string().trim().regex(/^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?$/, 'owner/name').default(''),
+  tokenFile: z.string().trim().default(''),
+  account: z.string().trim().regex(/^[A-Za-z0-9_.-]*$/).default(''),
+})
 export const FeishuBotSchema = z.object({ cli: z.string().trim().default('') })
 /** Source configuration keys that affect deployment setup and trigger a restart when changed. */
-export const SETUP_FIELDS: Readonly<Record<string, readonly string[]>> = { github: Object.keys(GithubAccountsSchema.shape), feishu: Object.keys(FeishuBotSchema.shape) }
+export const SETUP_FIELDS: Readonly<Record<string, readonly string[]>> = { github: Object.keys(GithubAccountsSchema.shape),
+  gitea: Object.keys(GiteaAccountsSchema.shape), feishu: Object.keys(FeishuBotSchema.shape) }
 
 export interface Deployment extends Machine {
   repository: string
+  /** Which forge resolved the deployment; `github` keeps the `gh` CLI, `gitea` the generated `gitea-gh` wrapper. */
+  provider: 'github' | 'gitea'
+  /** The agent's forge account; `cli` is the executable host and workers call as `gh`. */
   github: { cli: string; login: string; noreply: string }
+  /** The Gitea instance behind a `gitea` deployment: its root, token file, login, and commit email. */
+  gitea?: { baseUrl: string; tokenFile: string; login: string; email: string }
   feishu?: FeishuBot
 }
 export interface FeishuBot { cli: string; appId: string; brand: 'feishu' | 'lark'; botId: string; name: string }
@@ -102,7 +116,33 @@ export async function resolveDeployment(machine: Machine, github: unknown, probe
   if (!access) throw new SetupError('repositoryUnreported', { repository: remote })
   const repository = access.name
   if (access.push !== true) throw new SetupError('repositoryReadOnly', { account: agent.login, repository })
-  return { ...machine, repository, github: { cli, login: agent.login, noreply: `${agent.id}+${agent.login}@users.noreply.github.com` } }
+  return { ...machine, repository, provider: 'github', github: { cli, login: agent.login, noreply: `${agent.id}+${agent.login}@users.noreply.github.com` } }
+}
+
+const GiteaUser = z.object({ login: z.string(), email: z.string().nullish() })
+const GiteaRepository = z.object({ full_name: z.string(), default_branch: z.string(), permissions: z.object({ push: z.boolean().nullish() }).nullish() })
+/**
+ * Verify a Gitea instance, the agent's token, and push access to the repository. The HTTP client stands in for the account
+ * probe; the generated `gitea-gh` wrapper supplies the `gh`-shaped CLI that workers and the host call.
+ */
+export async function resolveGitea(machine: Machine, gitea: unknown): Promise<Deployment> {
+  const { baseUrl, repository, tokenFile, account } = GiteaAccountsSchema.parse(gitea ?? {})
+  if (!baseUrl || !repository || !tokenFile || !account) throw new SetupError('giteaUnset')
+  if (!isAbsolute(tokenFile)) throw new SetupError('giteaTokenInvalid', { file: tokenFile })
+  const client = new Gitea({ baseUrl, tokenFile })
+  const user = await client.request('GET', '/user', undefined, GiteaUser).catch((error: unknown) => {
+    throw new SetupError('giteaUnauthorized', { output: reason(error) })
+  })
+  if (!sameName(user.login, account)) throw new SetupError('giteaAccountMismatch', { account, login: user.login })
+  const repo = await client.request('GET', `/repos/${repository}`, undefined, GiteaRepository).catch((error: unknown) => {
+    throw new SetupError('giteaRepositoryUnreadable', { account: user.login, repository, output: reason(error) })
+  })
+  if (repo.permissions?.push !== true) throw new SetupError('giteaRepositoryReadOnly', { account: user.login, repository })
+  const root = baseUrl.replace(/\/+$/, '')
+  const email = user.email?.trim() || `${user.login}@${new URL(root).hostname}`
+  return { ...machine, repository: repo.full_name, provider: 'gitea',
+    github: { cli: join(machine.stateDir, 'gitea-gh'), login: user.login, noreply: email },
+    gitea: { baseUrl: root, tokenFile, login: user.login, email } }
 }
 
 const AuthStatus = z.object({ appId: z.string().regex(/^cli_[A-Za-z0-9]+$/), brand: z.enum(['feishu', 'lark']).default('feishu'), identities: z.object({ bot: z.object({ status: z.string() }) }) })

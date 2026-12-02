@@ -55,6 +55,9 @@ export const giteaKind: SourceKind<GiteaConfig> = {
     return { listened: true, observed: row !== undefined && config[OBSERVED[row]], ...row ? { row } : {} }
   },
   health: ['gitea'],
+  facts: (deployment): Record<string, Localized | string> => deployment?.provider === 'gitea'
+    ? { account: { zh: `当前账号 @${deployment.github.login}`, en: `Current account @${deployment.github.login}` } }
+    : {},
   channel: { send: sendGitea, link: giteaLink },
   threadContext: giteaThreadContext,
   // `#12`, `12`, or the page of an Issue or PR names Thread 12.
