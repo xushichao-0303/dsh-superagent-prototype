@@ -40,7 +40,7 @@ describe.skipIf(!enabled)('gitea live instance', () => {
   it('turns a new issue mention into a trigger and posts a reply once', async () => {
     const store = new Store(join(directory, 'db.sqlite'))
     const config = { baseUrl: BASE, repository: REPO, tokenFile, account: ACCOUNT, bots: [], pollSeconds: 60,
-      failuresBeforeError: 3, observeIssues: false, observePulls: false, observeComments: false }
+      failuresBeforeError: 3, observeIssues: false, observePulls: false, observeComments: false, observeCi: false }
     store.saveSettings(SettingsSchema.parse({ sources: { gitea: { enabled: true, config } },
       policy: { sources: { gitea: { allowed: [{ id: process.env.GITEA_LIVE_HUMAN ?? '' }] } } } }))
     const sources = new SourceRegistry(() => store.settings())

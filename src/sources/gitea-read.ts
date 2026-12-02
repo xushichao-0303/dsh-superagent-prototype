@@ -1,5 +1,7 @@
 /** Reads Gitea conversations and inline review comments for the poller and for assessment context. */
+import { z } from 'zod'
 import type { Commands } from '../infra/commands.ts'
+import type { CiSnapshot } from './github-read.ts'
 import type { ContextMessage, ContextPart, ContextPartName, ThreadContext } from './kind.ts'
 import type { Gitea } from '../infra/gitea.ts'
 import type { Trigger } from '../core/index.ts'
@@ -38,6 +40,16 @@ export async function readEntries(client: Gitea, repository: string, number: num
     }
   }
   return entries.sort((a, b) => Date.parse(entryAt(a)) - Date.parse(entryAt(b)))
+}
+const StatusSchema = z.looseObject({ context: z.string(), status: z.string(), created_at: z.string().nullish() })
+/** Reads a commit's statuses as the shared CI snapshot; Gitea has no check runs, so only statuses contribute. */
+export async function giteaChecks(client: Gitea, repository: string, head: string, tally?: { skipped: number }): Promise<CiSnapshot> {
+  const rows = await client.pages(`/repos/${repository}/commits/${head}/statuses`, StatusSchema, tally)
+  // The newest report of each context wins; sorting by creation time keeps the result stable across page order.
+  rows.sort((a, b) => Date.parse(a.created_at ?? '') - Date.parse(b.created_at ?? ''))
+  const latest = new Map<string, string>()
+  for (const row of rows) latest.set(row.context, row.status)
+  return { head, checks: [], statuses: [...latest].map(([context, state]) => ({ context, state })).sort((a, b) => a.context.localeCompare(b.context)) }
 }
 const messageOf = (entry: GiteaEntry): ContextMessage => {
   const comment = entry.comment

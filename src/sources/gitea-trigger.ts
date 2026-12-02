@@ -41,8 +41,9 @@ export type GiteaIssue = z.infer<typeof IssueSchema>
 /** A pull request; `merged` and `merged_at` say whether it was merged rather than closed unmerged. */
 export const PullSchema = z.looseObject({
   number: z.number(), title: z.string(), body: z.string().nullish(), state: z.string(), merged: z.boolean().default(false),
-  merged_at: z.string().nullish(), user: UserSchema, created_at: z.string(), html_url: z.string(),
-  head: z.looseObject({ ref: z.string(), sha: z.string() }), base: z.looseObject({ ref: z.string() }),
+  merged_at: z.string().nullish(), closed_at: z.string().nullish(), user: UserSchema, created_at: z.string(), html_url: z.string(),
+  head: z.looseObject({ ref: z.string(), sha: z.string(), repo: z.looseObject({ full_name: z.string() }).nullish() }),
+  base: z.looseObject({ ref: z.string() }),
 })
 export type GiteaPull = z.infer<typeof PullSchema>
 /** A review; a decision without a body still carries its state and must reach the ticket. */
@@ -68,6 +69,19 @@ export type GiteaNotification = z.infer<typeof NotificationSchema>
 /** True when a Gitea account is a person for the gate: not the agent and not on the configured bot list. */
 export const isHumanLogin = (login: string, account: string, bots: readonly { id: string }[]): boolean =>
   !sameName(login, account) && !bots.some(bot => sameName(bot.id, login))
+/** Builds a trigger for a pull request's CI transition; the PR keeps the conversation a reply would go to. */
+export function ciTrigger(pr: { number: number; html_url: string; user: { login: string } }, revision: number, summary: string,
+  baseUrl: string, repository: string): Trigger {
+  return { id: key('gitea-ci', String(pr.number), String(revision)), source: SOURCE, threads: [{ source: SOURCE, id: String(pr.number) }],
+    actor: { source: SOURCE, id: '' }, human: false, at: new Date().toISOString(), text: summary, channel: giteaChannel(pr.number),
+    url: pr.html_url, meta: { number: pr.number, isPr: true, prAuthor: pr.user.login, ci: true, revision } }
+}
+/** Builds a trigger for a default-branch CI transition; it has no person to reply to, so it has no channel. */
+export function branchCiTrigger(branch: string, sha: string, revision: number, summary: string, url: string): Trigger {
+  return { id: key('gitea-ci', `branch:${branch}`, String(revision)), source: SOURCE, threads: [{ source: SOURCE, id: `ci:${branch}` }],
+    actor: { source: SOURCE, id: '' }, human: false, at: new Date().toISOString(), text: summary, url,
+    meta: { ci: true, branch, sha, revision } }
+}
 export const mentions = (text: string, login: string): boolean =>
   new RegExp(`(?:^|[^a-zA-Z0-9_@])@${escapeRegExp(login)}(?![a-zA-Z0-9_-])`, 'i').test(text)
 const author = (user: { login: string }, account: string, bots: readonly { id: string }[]) =>

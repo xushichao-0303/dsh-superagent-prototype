@@ -374,6 +374,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/sources/gitea-trigger.ts` | Gitea issues, pull requests, comments and reviews as Triggers, and Gitea addresses |
 | `src/sources/gitea-read.ts` | Gitea conversation, review and inline-comment reads, and `giteaThreadContext` |
 | `src/sources/gitea-channel.ts` | The Gitea Channel: comments and review thread replies, `sent` or `gone` |
+| `src/sources/gitea-pull.ts` | The Gitea pull request rules: binding a PR to its Ticket, the merge or close that ends it, and terminal notices for other Channels |
 | `src/sources/feishu.ts` | The Feishu kind and plugin entry, exported as `./feishu-watch` |
 | `src/sources/feishu-trigger.ts` | Feishu messages as Triggers, by one rule for live events, history pages and topic pages |
 | `src/sources/feishu-loops.ts` | The Feishu loops: the event consumer, history recovery, chat names and polling of subscribed topics |
@@ -417,6 +418,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/sources.spec.ts` | The Feishu and GitHub Sources on a `SourceContext`: translation, polls and read positions, the pull request rules, health |
 | `tests/gitea.spec.ts` | The Gitea Source on a `SourceContext`: trigger translation, the REST client, notification polling, the Channel and Thread context |
 | `tests/gitea-deployment.spec.ts` | The Gitea deployment: account and push checks, the `gitea-gh` wrapper, and the Gitea credential configuration |
+| `tests/gitea-pull.spec.ts` | The Gitea pull request rules, commit statuses as a CI snapshot, and the terminal notices of a merged Ticket |
 | `tests/gitea-live.spec.ts` | The Gitea Source against a real instance, skipped unless `GITEA_LIVE_*` variables are set |
 | `tests/commands.spec.ts` | CLI calls as the deployment's accounts, the Channels' answers, and repository-scoped GitHub calls |
 | `tests/feishu-read.spec.ts`, `tests/github-read.spec.ts` | Feishu and GitHub reads |

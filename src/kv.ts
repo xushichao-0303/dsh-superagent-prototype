@@ -60,5 +60,8 @@ export const KV = {
    * started in, which keeps a switched-on stream from reading history.
    */
   gitea: { since: record<string>('gitea-since'), cursor: family<string, [number: number]>('gitea-cursor:'),
-    stream: family<{ since: string; started: string }, [stream: string]>('gitea-stream:') },
+    stream: family<{ since: string; started: string }, [stream: string]>('gitea-stream:'),
+    /** Per-PR CI fingerprint and revision, and the default branch's last failing statuses. */
+    ci: family<{ fingerprint: string; revision: number }, [number: number]>('gitea-ci:'),
+    branchCi: record<{ branch?: string; failures?: string[]; revision: number }>('gitea-branch-ci') },
 }

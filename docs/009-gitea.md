@@ -2,7 +2,7 @@
 
 dsh-superagent can receive work from a self-hosted Gitea instance. The Gitea Source is a separate plugin entry, `./gitea-watch`, and is disabled in the bundle until an operator enables it.
 
-> **Scope.** The Source, the deployment provider, and a `gh`-compatible worker CLI (`gitea-gh`) are implemented. Pull-request lifecycle binding (a merged pull request ending its Ticket), CI reading, webhooks, and several repositories per instance are not.
+> **Scope.** The Source, the deployment provider, a `gh`-compatible worker CLI (`gitea-gh`), pull-request lifecycle binding, and commit-status CI are implemented. Webhooks and several repositories per instance are not.
 
 ## What it reads
 
@@ -28,7 +28,7 @@ Setup chooses the Gitea deployment when the GitHub Source names no repository an
 
 Requirements: git 2.32 or later, a token with repository read and write, and an account the token belongs to that may push to the repository. The account's email (or `<account>@<instance host>` when the profile has none) is the commit email.
 
-Enable the `dsh-superagent-gitea` plugin in the profile's patch (`disabled: false`) and restart before filling the Gitea card under Sources; the setup agent in [SETUP.md](../SETUP.md) covers the GitHub path only.
+Enable the `dsh-superagent-gitea` plugin in the profile's patch (`disabled: false`) and restart before filling the Gitea card under Sources; the setup agent in `SETUP.md` at the repository root covers the GitHub path only.
 
 ## Configuration
 
@@ -41,6 +41,7 @@ Enable the `dsh-superagent-gitea` plugin in the profile's patch (`disabled: fals
 | `bots` | Accounts treated as bots; their messages are inferred candidates at most |
 | `pollSeconds` | Poll interval, 10 to 3600 seconds |
 | `observeIssues`, `observePulls`, `observeComments` | Receive events that do not mention the agent, for the Policy's admission table to decide |
+| `observeCi` | Receive default-branch commit status changes; the first read is the baseline |
 
 Create the token in Gitea under **Settings → Applications**, with repository read/write and notification access. The token file is read on every call, so rotating it needs no restart:
 
@@ -61,6 +62,12 @@ printf '%s' '<token>' > ~/.config/dsh-superagent/gitea-token
 | 100 items per page | 50 items per page (`max_response_items`) |
 | `users.noreply.github.com` commit email | Use the account's real email or a dedicated address |
 
+## Pull requests and CI
+
+A Ticket follows its origin pull request, or an agent pull request on a branch whose last path segment is `DSH_SUPERAGENT_NAME`. The poller reads those pull requests, binds them to the Ticket, and reports a merge or close to the Engine, which ends the Ticket; other Channels receive the terminal notice.
+
+CI comes from commit statuses, because Gitea has no check-runs endpoint. The first read of a pull request or of the default branch is a baseline; later changes become Triggers (`gitea-ci`) and a thread fact, so a worker can wait for CI. A status context counts by its newest report.
+
 ## Live check
 
 `tests/gitea-live.spec.ts` creates one Issue, polls it through the real Source, replies through the real Channel, checks that a repeated send does not duplicate the comment, and deletes the Issue. It is skipped unless all of these are set:
@@ -77,7 +84,6 @@ pnpm vitest run tests/gitea-live.spec.ts
 
 ## Next steps
 
-1. Pull-request lifecycle: bind a Gitea pull request to its Ticket, end the Ticket when it merges or closes, and send the terminal notice on other Channels.
-2. CI: read commit statuses and Gitea Actions runs the way the GitHub Source reads check runs.
-3. Optional webhooks: Gitea delivers `issues`, `issue_comment`, `pull_request`, and review events with an HMAC-SHA256 signature, which would remove the polling delay.
-4. Several repositories per instance, which today would need one deployment per repository.
+1. Optional webhooks: Gitea delivers `issues`, `issue_comment`, `pull_request`, and review events with an HMAC-SHA256 signature, which would remove the polling delay.
+2. Gitea Actions runs as a second CI source beside commit statuses.
+3. Several repositories per instance, which today would need one deployment per repository.

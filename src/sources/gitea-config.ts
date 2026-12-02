@@ -13,6 +13,7 @@ export const GiteaConfigSchema = z.object({
   observeIssues: z.boolean().default(false),
   observePulls: z.boolean().default(false),
   observeComments: z.boolean().default(false),
+  observeCi: z.boolean().default(false),
 }).strict()
 export type GiteaConfig = z.infer<typeof GiteaConfigSchema>
 

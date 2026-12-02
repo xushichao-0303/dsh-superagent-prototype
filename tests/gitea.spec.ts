@@ -28,7 +28,7 @@ function token(): string {
   return file
 }
 const config = (over: Record<string, unknown> = {}) => ({ baseUrl: BASE, repository: REPO, tokenFile: token(), account: 'agent',
-  bots: [], pollSeconds: 60, failuresBeforeError: 3, observeIssues: false, observePulls: false, observeComments: false, ...over })
+  bots: [], pollSeconds: 60, failuresBeforeError: 3, observeIssues: false, observePulls: false, observeComments: false, observeCi: false, ...over })
 function host(over: Record<string, unknown> = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'gitea-'))
   const store = new Store(join(directory, 'db.sqlite'))

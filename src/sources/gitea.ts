@@ -9,14 +9,17 @@ import { cursorAt, pause, POLL_HORIZON_MS, pollThreads as pollEach } from './pol
 import type { Localized, SourceKind } from './kind.ts'
 import { z } from 'zod'
 import { GiteaConfigSchema, giteaClient, type GiteaConfig } from './gitea-config.ts'
-import { CommentSchema, IssueSchema, NotificationSchema, PullSchema, SOURCE, commentTrigger, giteaAddress, giteaPage,
+import { CommentSchema, IssueSchema, NotificationSchema, SOURCE, branchCiTrigger, ciTrigger, commentTrigger, giteaAddress, giteaPage,
   issueTrigger, pullTrigger, type GiteaNotification } from './gitea-trigger.ts'
-import { entryAt, giteaThreadContext, readEntries, readIssue, readPull } from './gitea-read.ts'
+import { entryAt, giteaChecks, giteaThreadContext, readEntries, readIssue, readPull } from './gitea-read.ts'
+import { observePull, pullsOf, readGiteaPull } from './gitea-pull.ts'
+import { ciCounts, ciFact, ciFailures, ciSummary } from './github-read.ts'
 import { giteaLink, sendGitea } from './gitea-channel.ts'
 
-const OBSERVED = { issues: 'observeIssues', pulls: 'observePulls', comments: 'observeComments' } as const
+const OBSERVED = { issues: 'observeIssues', pulls: 'observePulls', comments: 'observeComments', ci: 'observeCi' } as const
 type Scope = keyof typeof OBSERVED
 function scopeOf(meta: Record<string, unknown>): Scope | undefined {
+  if (meta.ci === true) return typeof meta.branch === 'string' ? 'ci' : undefined
   if (meta.kind === 'issue') return 'issues'
   if (meta.kind === 'pull') return 'pulls'
   return meta.kind === 'conversation' || meta.kind === 'inline' || meta.kind === 'review' ? 'comments' : undefined
@@ -48,6 +51,8 @@ export const giteaKind: SourceKind<GiteaConfig> = {
       hint: { zh: '打开后，没有 @ 智能体的新 PR 也会收到，由策略的接收表决定是否成为候选。', en: 'New pull requests that do not mention the agent are received too, and the Policy\'s admission table decides whether they become candidates.' } },
     { key: 'observeComments', type: 'switch', label: { zh: '接收仓库里的评论', en: 'Receive comments in the repository' },
       hint: { zh: '打开后，Issue 和 PR 上没有 @ 智能体的评论也会收到，由策略的接收表决定是否成为候选。', en: 'Comments on Issues and pull requests that do not mention the agent are received too, and the Policy\'s admission table decides whether they become candidates.' } },
+    { key: 'observeCi', type: 'switch', label: { zh: '接收默认分支的 CI', en: 'Receive the default branch\'s CI' },
+      hint: { zh: '打开后，默认分支提交状态的变化会收到，由策略的接收表决定是否成为候选。Gitea 没有 check-runs，CI 取自提交状态。', en: 'Changes to the default branch\'s commit statuses are received, and the Policy\'s admission table decides whether they become candidates. Gitea has no check runs, so CI comes from commit statuses.' } },
   ],
   // What the Source observes across the repository it receives in full; elsewhere, only what addresses the agent.
   scope: ({ meta }, config) => {
@@ -80,7 +85,10 @@ export const giteaKind: SourceKind<GiteaConfig> = {
       const row = (id: Scope, label: { zh: string; en: string }) => ({ id, label, note: note(config[OBSERVED[id]]),
         cells: { listedUnaddressed: !!config[OBSERVED[id]], unlistedAddressed: true, unlistedUnaddressed: !!config[OBSERVED[id]] } })
       return [row('issues', { zh: '新 Issue', en: 'New Issues' }), row('pulls', { zh: '新 PR', en: 'New pull requests' }),
-        row('comments', { zh: '评论', en: 'Comments' })]
+        row('comments', { zh: '评论', en: 'Comments' }),
+        // CI has no sender, so only the cell of a sender off the list who does not address the agent applies.
+        { id: 'ci', label: { zh: '默认分支的 CI', en: 'Default branch CI' }, note: config.observeCi ? { zh: '接收', en: 'Received' } : { zh: '不接收', en: 'Not received' },
+          cells: { listedUnaddressed: false, unlistedAddressed: false, unlistedUnaddressed: !!config.observeCi } }]
     },
   },
   environment: {
@@ -142,6 +150,7 @@ export async function pollRound(ctx: SourceContext, signal?: AbortSignal): Promi
   const round = newRound(signal)
   const counted = await pollNotifications(ctx, round, config).then(value => ({ value }), (error: unknown) => ({ error }))
   await pollRepository(ctx, round, config)
+  await pollTicketPulls(ctx, round, config)
   await pollThreads(ctx, round, config)
   if ('error' in counted) throw counted.error
   if (signal?.aborted) return
@@ -188,6 +197,7 @@ async function readNotified(ctx: SourceContext, round: Round, config: GiteaConfi
     const pr = await readPull(client, config.repository, number)
     if (fromSince(pr.created_at) && !sameAccount(pr.user.login, config.account)) await ctx.receive(pullTrigger(pr, config.account, config.bots, config.baseUrl, config.repository))
     nameThread(ctx, number, pr.title)
+    await observePull(ctx, pr)
     await intake(ctx, round, config, { number, isPr: true, url: pr.html_url }, since)
   } else {
     if (fromSince(issue.created_at) && !sameAccount(issue.user.login, config.account)) await ctx.receive(issueTrigger(issue, config.account, config.bots, config.baseUrl, config.repository))
@@ -224,6 +234,61 @@ async function pollRepository(ctx: SourceContext, round: Round, config: GiteaCon
     try { await readStream(ctx, round, config, stream.id, stream.path) }
     catch (error) { if (!stopped(ctx, round)) round.failures.push(`${stream.id}: ${String(error)}`) }
   }
+  // Turning CI observation off clears the failure baseline but keeps the revision, so later triggers stay unique.
+  if (!config.observeCi) {
+    const seen = ctx.state.get(KV.gitea.branchCi)
+    ctx.state.set(KV.gitea.branchCi, seen && { revision: seen.revision })
+    return
+  }
+  try { await pollBranchCi(ctx, round, config) }
+  catch (error) { if (!stopped(ctx, round)) round.failures.push(`default branch CI: ${String(error)}`) }
+}
+/** Polls the default branch's commit statuses and emits a trigger when the set of failing contexts changes. */
+async function pollBranchCi(ctx: SourceContext, round: Round, config: GiteaConfig): Promise<void> {
+  const client = giteaClient(config)
+  const repo = await client.request('GET', `/repos/${config.repository}`, undefined, z.looseObject({ default_branch: z.string() }))
+  const branch = repo.default_branch
+  const info = await client.request('GET', `/repos/${config.repository}/branches/${encodeURIComponent(branch)}`,
+    undefined, z.looseObject({ commit: z.looseObject({ id: z.string() }) }))
+  const snapshot = await giteaChecks(client, config.repository, info.commit.id, round.tally)
+  const previous = ctx.state.get(KV.gitea.branchCi)
+  const known = previous?.branch === branch ? previous.failures : undefined
+  const failures = ciFailures(snapshot)
+  const counts = ciCounts(snapshot)
+  // Keep the previous failures while statuses still run, so a recovery is reported only once everything passed.
+  const now = failures.length || !counts.running ? failures : known ?? []
+  let revision = previous?.revision ?? 0
+  if (known && JSON.stringify(now) !== JSON.stringify(known)) {
+    revision += 1
+    await ctx.receive(branchCiTrigger(branch, info.commit.id, revision,
+      ciSummary(snapshot, branch, `gitea/commits/${info.commit.id}/statuses`),
+      `${config.baseUrl}/${config.repository}/commit/${info.commit.id}`))
+    ctx.threads.describe(`${SOURCE}:ci:${branch}`, { label: `CI on ${branch}`, facts: { ci: ciFact(counts) } })
+  }
+  ctx.state.set(KV.gitea.branchCi, { branch, failures: now, revision })
+}
+/** Polls the PRs of open tickets: binding, merge/close, and their commit statuses. */
+export async function pollTicketPulls(ctx: SourceContext, round: Round, config: GiteaConfig): Promise<void> {
+  const numbers = [...new Set(ctx.tickets.open().flatMap(ticket => pullsOf(ticket, true)))]
+  for (const number of numbers) {
+    if (stopped(ctx, round)) return
+    try {
+      const pr = await readGiteaPull(ctx, number)
+      await observePull(ctx, pr)
+      if (pr.state !== 'closed' && !pr.merged) await pollChecks(ctx, round, config, pr)
+    } catch (error) { if (!stopped(ctx, round)) round.failures.push(`#${number}: ${String(error)}`) }
+  }
+}
+/** Emits a PR CI trigger when its commit statuses change after the first baseline read. */
+async function pollChecks(ctx: SourceContext, round: Round, config: GiteaConfig, pr: { number: number; head: { sha: string }; html_url: string; user: { login: string } }): Promise<void> {
+  const snapshot = await giteaChecks(giteaClient(config), config.repository, pr.head.sha, round.tally)
+  const fingerprint = key(JSON.stringify(snapshot))
+  const previous = ctx.state.get(KV.gitea.ci(pr.number))
+  if (previous?.fingerprint === fingerprint) return
+  const revision = previous ? previous.revision + 1 : 0
+  if (previous) await ctx.receive(ciTrigger(pr, revision, ciSummary(snapshot, `PR #${pr.number}`, `gitea/pulls/${pr.number}/statuses`), config.baseUrl, config.repository))
+  ctx.state.set(KV.gitea.ci(pr.number), { fingerprint, revision })
+  ctx.threads.describe(`${SOURCE}:${pr.number}`, { facts: { ci: ciFact(ciCounts(snapshot)) } })
 }
 async function readStream(ctx: SourceContext, round: Round, config: GiteaConfig, id: string, path: string): Promise<void> {
   const client = giteaClient(config)
@@ -271,6 +336,11 @@ async function pollThreads(ctx: SourceContext, round: Round, config: GiteaConfig
       if (issue.title) nameThread(ctx, number, issue.title)
     }
     await intake(ctx, round, config, { number, isPr, url: giteaPage(config.baseUrl, config.repository, number, isPr) }, since)
+    if (isPr) {
+      const pr = await readGiteaPull(ctx, number)
+      await observePull(ctx, pr)
+      if (pr.state !== 'closed' && !pr.merged) await pollChecks(ctx, round, config, pr)
+    }
     ctx.state.set(KV.gitea.cursor(number), cursorAt(round.started))
   }, thread => round.read.has(Number(thread.ref.id)))
 }
