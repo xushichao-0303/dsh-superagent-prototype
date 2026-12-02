@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolveGitea } from '../src/deployment.ts'
 import { writeEnvironment } from '../src/infra/environment.ts'
+import { giteaKind } from '../src/sources/gitea.ts'
 import { SetupError } from '../src/setup.ts'
 import { testMachine } from './fixtures/deployment.ts'
 
@@ -56,6 +57,13 @@ describe('gitea deployment', () => {
     expect(gitconfig).toContain('[credential "http://gitea.test:3000"]')
     expect(gitconfig).toContain('gitea-gh')
     expect(gitconfig).not.toContain('github.com')
+    // The built-in prompts name the forge through these variables; a Gitea deployment fills them with its own account.
+    const forge = deployment.gitea!
+    const values = giteaKind.environment!.values({ deployment, config: { baseUrl: forge.baseUrl, repository: deployment.repository,
+      tokenFile: forge.tokenFile, account: forge.login, bots: [], pollSeconds: 60, failuresBeforeError: 3,
+      observeIssues: false, observePulls: false, observeComments: false, observeCi: false } })
+    expect(values).toMatchObject({ DSH_SUPERAGENT_GITHUB_REPOSITORY: 'acme/widgets', DSH_SUPERAGENT_GITHUB_ACCOUNT: 'agent',
+      DSH_SUPERAGENT_GITHUB_COMMIT_EMAIL: 'agent@gitea.test', DSH_SUPERAGENT_GITHUB_NUMBER: '' })
   })
   it('reports a missing token file as a setup problem', async () => {
     const { stateDir, config } = workspace()

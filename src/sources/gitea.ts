@@ -97,11 +97,19 @@ export const giteaKind: SourceKind<GiteaConfig> = {
       { key: 'DSH_SUPERAGENT_GITEA_REPOSITORY', description: { zh: '这个来源监听的仓库，owner/name。', en: 'The repository this Source watches, as owner/name.' } },
       { key: 'DSH_SUPERAGENT_GITEA_ACCOUNT', description: { zh: '智能体的 Gitea 账号；评论和 PR 都用它。', en: 'The agent\'s Gitea account, used for comments and pull requests.' } },
       { key: 'DSH_SUPERAGENT_GITEA_NUMBER', description: { zh: '接下工单的 Issue 或 PR 编号；工单不是从 Gitea 来的时为空。', en: 'Number of the Issue or PR that started the ticket; empty when the ticket did not start on Gitea.' } },
+      // The built-in worker prompts name the forge with these neutral-for-binding variables; a Gitea deployment fills them too.
+      { key: 'DSH_SUPERAGENT_GITHUB_REPOSITORY', description: { zh: '这个来源监听的仓库，owner/name（与 GitHub 部署同名，便于提示词通用）。', en: 'The repository this Source watches, as owner/name (the same name the GitHub deployment uses, so prompts stay shared).' } },
+      { key: 'DSH_SUPERAGENT_GITHUB_ACCOUNT', description: { zh: '智能体的 Gitea 账号；gh 包装脚本以它行事。', en: 'The agent\'s Gitea account; the gh wrapper acts as it.' } },
+      { key: 'DSH_SUPERAGENT_GITHUB_COMMIT_EMAIL', description: { zh: '智能体账号的提交邮箱。这里的 git 没有身份：按提示词写明的作者提交，没有写明时用智能体账号和这个邮箱。', en: 'Commit email of the agent\'s account. git has no identity here: commit as the author these instructions name, or as the agent\'s account with this email when they name none.' } },
+      { key: 'DSH_SUPERAGENT_GITHUB_NUMBER', description: { zh: '接下工单的 Issue 或 PR 编号；工单不是从 Gitea 来的时为空。', en: 'Number of the Issue or PR that started the ticket; empty when the ticket did not start on Gitea.' } },
     ],
-    values: ({ config, trigger }) => {
+    values: ({ deployment, config, trigger }) => {
       const number = trigger?.threads[0]?.source === SOURCE ? Number(trigger.meta.number) || 0 : 0
+      const email = deployment.gitea?.email ?? deployment.github.noreply
       return { DSH_SUPERAGENT_GITEA_BASE_URL: config.baseUrl, DSH_SUPERAGENT_GITEA_REPOSITORY: config.repository,
-        DSH_SUPERAGENT_GITEA_ACCOUNT: config.account, DSH_SUPERAGENT_GITEA_NUMBER: number ? String(number) : '' }
+        DSH_SUPERAGENT_GITEA_ACCOUNT: config.account, DSH_SUPERAGENT_GITEA_NUMBER: number ? String(number) : '',
+        DSH_SUPERAGENT_GITHUB_REPOSITORY: config.repository, DSH_SUPERAGENT_GITHUB_ACCOUNT: config.account,
+        DSH_SUPERAGENT_GITHUB_COMMIT_EMAIL: email, DSH_SUPERAGENT_GITHUB_NUMBER: number ? String(number) : '' }
     },
   },
 }

@@ -20,17 +20,30 @@ export const executionRoot = (settings: Settings, stateDir: string): string => s
 /** Lists all declared variables grouped by owner; `enabled` is false for Sources that are currently switched off. */
 export function declaredVariables(sources: SourceRegistry, settings?: Settings): { owner: string; enabled: boolean; variables: readonly VariableSpec[] }[] {
   const on = new Set(sources.environments(settings).map(item => item.kind.kind))
-  return [{ owner: 'executor', enabled: true, variables: EXECUTOR_VARIABLES },
-    ...sources.declarations().map(({ kind, variables }) => ({ owner: kind, enabled: on.has(kind), variables }))]
+  // Two kinds may declare the same shared variable (a Gitea deployment fills the GITHUB_* names); show it once.
+  const seen = new Set<string>()
+  const unique = (variables: readonly VariableSpec[]) => variables.filter(variable => {
+    if (seen.has(variable.key)) return false
+    seen.add(variable.key)
+    return true
+  })
+  return [{ owner: 'executor', enabled: true, variables: unique(EXECUTOR_VARIABLES) },
+    ...sources.declarations().map(({ kind, variables }) => ({ owner: kind, enabled: on.has(kind), variables: unique(variables) }))]
+    .filter(group => group.variables.length > 0)
 }
 
 export function environmentOf(input: { deployment: Deployment; sources: SourceRegistry; settings: Settings; ticket?: { id: string; name: string; directory: string }; trigger?: Trigger }): Variable[] {
   const { deployment, sources, settings, ticket, trigger } = input
   const executor: Record<string, string> = { DSH_SUPERAGENT_BLOCKED_COMMANDS: settings.executor.blockedCommands.join(' '), ...ticket ? { DSH_SUPERAGENT_DIR: ticket.directory, DSH_SUPERAGENT_NAME: ticket.name, DSH_SUPERAGENT_TICKET: ticket.id } : {} }
   const result: Variable[] = EXECUTOR_VARIABLES.filter(spec => !spec.ticket || ticket).map(spec => ({ key: spec.key, value: executor[spec.key] ?? '', description: spec.description, owner: 'executor' }))
+  const seen = new Set(result.map(variable => variable.key))
   for (const { kind, environment, config } of sources.environments(settings)) {
     const values = environment.values({ deployment, config, ...trigger ? { trigger } : {} })
-    for (const spec of environment.variables) result.push({ key: spec.key, value: values[spec.key] ?? '', description: spec.description, owner: kind.kind })
+    for (const spec of environment.variables) {
+      if (seen.has(spec.key)) continue
+      seen.add(spec.key)
+      result.push({ key: spec.key, value: values[spec.key] ?? '', description: spec.description, owner: kind.kind })
+    }
   }
   return result
 }

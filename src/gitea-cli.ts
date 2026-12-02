@@ -137,7 +137,15 @@ async function pr(args: string[]): Promise<void> {
   }
   if (command === 'merge') {
     const method = rest.includes('--squash') ? 'squash' : rest.includes('--rebase') ? 'rebase' : rest.includes('--merge') ? 'merge' : 'merge'
-    await call('POST', repoPath(`/pulls/${number}/merge`), { Do: method })
+    // The prompts separate enabling auto-merge from merging; never turn `--auto` into an immediate merge.
+    if (rest.includes('--disable-auto')) { await call('DELETE', repoPath(`/pulls/${number}/merge`)); return }
+    const auto = rest.includes('--auto')
+    const head = option(rest, ['--match-head-commit'])
+    await call('POST', repoPath(`/pulls/${number}/merge`), {
+      Do: method,
+      ...(auto ? { merge_when_checks_succeed: true } : {}),
+      ...(head ? { head_commit_id: head } : {}),
+    })
     return
   }
   throw new CliError(`Unsupported pr command: ${command}`)

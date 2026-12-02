@@ -30,6 +30,10 @@ Requirements: git 2.32 or later, a token with repository read and write, and an 
 
 Enable the `dsh-superagent-gitea` plugin in the profile's patch (`disabled: false`) and restart before filling the Gitea card under Sources; the setup agent in `SETUP.md` at the repository root covers the GitHub path only.
 
+The Source fills the `DSH_SUPERAGENT_GITHUB_REPOSITORY`, `_ACCOUNT`, `_COMMIT_EMAIL` and `_NUMBER` variables the built-in prompts name, with the Gitea account and repository, so worker instructions stay shared between forges.
+
+Auto-merge: `gh pr merge --auto` maps to Gitea's `merge_when_checks_succeed`, and `--disable-auto` cancels it. Gitea merges immediately when the branch requires neither approvals nor passing statuses, so leave the Delivery requirements' merge CLI unnamed unless the branch protection makes the agent wait; the wrapper always acts as the agent account, never a separate merge account.
+
 ## Configuration
 
 | Field | Meaning |
