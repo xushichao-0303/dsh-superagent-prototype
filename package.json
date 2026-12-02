@@ -15,7 +15,8 @@
     },
     "./client": "./lib/client.js",
     "./github-watch": "./lib/github-watch.js",
-    "./feishu-watch": "./lib/feishu-watch.js",
+   "./feishu-watch": "./lib/feishu-watch.js",
+    "./gitea-watch": "./lib/gitea-watch.js",
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json"
   },
