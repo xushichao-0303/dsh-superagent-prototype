@@ -16,6 +16,8 @@ export async function readGiteaPull(ctx: SourceContext, number: number): Promise
 const pullNumber = (thread: string): number | undefined => thread.startsWith(`${SOURCE}:`) ? Number(thread.slice(SOURCE.length + 1)) : undefined
 export const pullsOf = (ticket: Pick<Ticket, 'follows'>, open = false): number[] =>
   (ticket.follows ?? []).filter(item => !open || !item.closed).flatMap(item => pullNumber(item.thread) ?? [])
+/** The pull request a ticket follows, preferring one still open. */
+export const pullOf = (ticket: Pick<Ticket, 'follows'>): number | undefined => pullsOf(ticket, true).at(-1) ?? pullsOf(ticket).at(-1)
 /** True when the PR was opened by the agent account from a branch in the configured repository (not a fork). */
 export const agentPull = (pr: GiteaPull, deployment: { github: { login: string }; repository: string }): boolean =>
   sameName(pr.user.login, deployment.github.login) && sameName(pr.head.repo?.full_name ?? '', deployment.repository)

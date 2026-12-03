@@ -21,6 +21,9 @@ import { SettingsSchema, policyVersion, type SettingsOrigin } from '../src/polic
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { feishuKind } from '../src/sources/feishu.ts'
 import { githubKind, pollRound } from '../src/sources/github.ts'
+import { giteaKind, pollRound as pollGitea } from '../src/sources/gitea.ts'
+import { issueTrigger as giteaIssueTrigger, commentTrigger as giteaCommentTrigger, SOURCE as GITEA } from '../src/sources/gitea-trigger.ts'
+import { pullOf as giteaPullOf } from '../src/sources/gitea-pull.ts'
 import { CliError, Commands } from '../src/infra/commands.ts'
 import { UserError, key, runningAssignment, said, threadKey, waitsForPerson, type Trigger } from '../src/core/index.ts'
 import { feishuTrigger } from '../src/sources/feishu.ts'
@@ -93,13 +96,18 @@ const subprocess = { spawn: vi.fn((spec: { argv: readonly string[] }) => {
   const reader = (text: string) => ({ readFrom: () => ({ text, nextOffset: text.length, lossy: false }) })
   return { done: Promise.resolve({ exitCode: answer instanceof Error ? 1 : 0, signal: null }), collected: { stdout: reader(answer instanceof Error ? '' : answer), stderr: reader(answer instanceof Error ? answer.message : '') } }
 }) }
-/** Source account overrides for test setup; `feishu: null` disables the Feishu source. */
-interface Accounts { github?: Record<string, unknown>; feishu?: Record<string, unknown> | null }
+/** Source account overrides for test setup; `feishu: null` disables the Feishu source, `gitea` replaces the GitHub deployment. */
+interface Accounts { github?: Record<string, unknown>; feishu?: Record<string, unknown> | null; gitea?: Record<string, unknown> }
 function seed(store: Store, accounts: Accounts = {}): void {
   const settings = store.settings()
   const { feishu: _feishu, ...others } = settings.sources
   const feishu = accounts.feishu === null ? undefined : { ...settings.sources.feishu?.config, cli: BOT(), ...accounts.feishu }
-  store.saveSettings(SettingsSchema.parse({ ...settings, sources: { ...others, github: { enabled: true, config: { repository: 'acme/widgets', cli: AGENT(), ...accounts.github } }, ...feishu ? { feishu: { enabled: true, config: feishu } } : {} } }))
+  // A Gitea deployment is chosen when the GitHub Source names no repository and no CLI.
+  const github = accounts.gitea
+    ? { enabled: false, config: { repository: '', cli: '' } }
+    : { enabled: true, config: { repository: 'acme/widgets', cli: AGENT(), ...accounts.github } }
+  const gitea = accounts.gitea ? { enabled: true, config: accounts.gitea } : undefined
+  store.saveSettings(SettingsSchema.parse({ ...settings, sources: { ...others, github, ...gitea ? { gitea } : {}, ...feishu ? { feishu: { enabled: true, config: feishu } } : {} } }))
 }
 let restarts: ReturnType<typeof vi.fn<() => void>>
 async function restart(machine: Partial<Machine> = {}, accounts: Accounts = {}): Promise<Runtime> {
@@ -214,7 +222,7 @@ beforeEach(async () => {
   runtime.store.saveSettings({ ...runtime.store.settings(), policy: { ...runtime.store.settings().policy, sources: { feishu: { allowed: [{ id: MEMBER, name: 'Alice' }], syncChat: CHAT }, github: { allowed: [{ id: 'alice' }] } } }, eval: { ...runtime.store.settings().eval, mode: 'auto' }, sources: { github: { enabled: true, config: { repository: 'acme/widgets', cli: AGENT() } }, feishu: { enabled: true, config: { cli: BOT(), chats: [{ chatId: CHAT, listen: 'all' }], directMessages: true } } } })
   deliveries.mockClear()
 })
-afterEach(async () => { expect(controller.prompt).not.toHaveBeenCalled(); await runtime?.stop(); vi.restoreAllMocks(); rmSync(directory, { recursive: true, force: true }) })
+afterEach(async () => { expect(controller.prompt).not.toHaveBeenCalled(); await runtime?.stop(); vi.restoreAllMocks(); vi.unstubAllGlobals(); rmSync(directory, { recursive: true, force: true }) })
 
 it('relays an explicit member mention as a candidate and creates the ticket, acknowledgement, subscription and worker on accept', async () => {
   const { trigger, ticket, sessionId } = await acceptedTicket()
@@ -1793,4 +1801,69 @@ it('keeps the Policy the main Session judges by in its prompt, after admission a
   await runtime.settings.save('policy', { ...saved.policy, rules: rules.map(rule => ({ ...rule, enabled: false })) }, runtime.store.blockRevision('policy'), 'panel')
   expect(policy()).toContain('No rule is enabled: a proactive candidate can only be ignored.')
   expect(policy()).toContain('The accept mode and the rules decide proactive candidates only')
+})
+
+describe('a Gitea deployment', () => {
+  const BASE = 'http://gitea.test:3000'
+  const REPO = 'acme/widgets'
+  /** A Gitea API stand-in: setup, the reported pull request, and the reads the poller makes. */
+  function giteaApi(state: { merged: boolean }) {
+    const pull = () => ({ number: 42, title: 'Fix the margin', body: '', state: state.merged ? 'closed' : 'open',
+      merged: state.merged, merged_at: state.merged ? '2026-09-10T00:00:00Z' : null, closed_at: null,
+      user: { login: 'agent' }, created_at: '2026-09-09T00:00:00Z', html_url: `${BASE}/${REPO}/pulls/42`,
+      head: { ref: `agent/${runtime.store.tickets.list()[0]?.execution?.name}`, sha: 'head-1', repo: { full_name: REPO } }, base: { ref: 'main' } })
+    const issue = (number: number, pr: boolean) => ({ id: number, number, title: number === 42 ? 'Fix the margin' : 'Crash on start',
+      body: '', state: 'open', user: { login: 'xushichao' }, created_at: '2026-09-09T00:00:00Z',
+      html_url: `${BASE}/${REPO}/issues/${number}`, pull_request: pr ? {} : null })
+    return async (input: string | URL | Request, init?: RequestInit) => {
+      const path = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url).pathname
+      const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
+      if (path === '/api/v1/user') return json({ login: 'agent', email: 'agent@example.test' })
+      if (path === `/api/v1/repos/${REPO}`) return json({ full_name: REPO, default_branch: 'main', permissions: { push: true } })
+      if (path === `/api/v1/repos/${REPO}/pulls/42`) return json(pull())
+      if (path === `/api/v1/repos/${REPO}/issues/42`) return json(issue(42, true))
+      if (path === `/api/v1/repos/${REPO}/issues/1`) return json(issue(1, false))
+      // Every other read in a poll is an empty list: comments, reviews, statuses, notifications.
+      if ((init?.method ?? 'GET') === 'GET') return json([])
+      return json({ message: 'not mocked' }, 404)
+    }
+  }
+  it('resolves the instance in setup and runs a ticket from a mention to its merged pull request', async () => {
+    const state = { merged: false }
+    vi.stubGlobal('fetch', giteaApi(state))
+    const cli = join(directory, 'gitea-gh')
+    answers[`git config -z --show-origin --get-all credential.http://gitea.test:3000.helper`] = `file:${workerGitConfig(directory)}\0${credentialHelper(cli)}\0`
+    await restart({}, { gitea: { baseUrl: BASE, repository: REPO, tokenFile: AGENT(), account: 'agent' }, feishu: null })
+    await runtime.ready
+    runtime.sources.register(giteaKind)
+    expect(runtime.deployment).toMatchObject({ provider: 'gitea', repository: REPO })
+    const policy = runtime.store.settings().policy
+    await runtime.settings.save('policy', { ...policy, sources: { ...policy.sources, gitea: { allowed: [{ id: 'xushichao' }] } } },
+      runtime.store.blockRevision('policy'), 'panel')
+    // A mention in an Issue body is an explicit request from an allowed account.
+    const trigger = giteaIssueTrigger({ number: 1, title: 'Crash on start', body: '@agent please fix',
+      user: { login: 'xushichao' }, created_at: '2026-09-09T00:00:00Z', html_url: `${BASE}/${REPO}/issues/1` },
+      'agent', [], BASE, REPO)
+    await receive(trigger)
+    expect(relays(runtime.masterId).some(item => item.kind === 'candidate' && item.trigger_id === trigger.id)).toBe(true)
+    const routed = await route({ kind: 'accept', trigger_id: trigger.id, title: '修复启动崩溃', worktree_name: 'fix-crash', acknowledgement: '收到，先复现。' })
+    const ticket = runtime.store.tickets.get((routed.ticket as { ticket_id: string }).ticket_id)!
+    expect(ticket.mandate).toMatchObject({ strength: 'explicit', basis: expect.objectContaining({ via: 'addressed', source: 'gitea' }) })
+    // The built-in prompts name the forge through the GITHUB_* variables; a Gitea deployment fills them with its own account.
+    expect(Object.fromEntries(runtime.ticketEnvironment(ticket).map(variable => [variable.key, variable.value]))).toMatchObject({
+      DSH_SUPERAGENT_GITHUB_REPOSITORY: REPO, DSH_SUPERAGENT_GITHUB_ACCOUNT: 'agent',
+      DSH_SUPERAGENT_GITHUB_COMMIT_EMAIL: 'agent@example.test', DSH_SUPERAGENT_GITEA_REPOSITORY: REPO })
+    // The worker's report binds the agent's pull request to the ticket.
+    const sessionId = `worker-${ticket.id}`
+    expect(await runTool(sessionId, 'orchestrator_report', { state: 'progress', summary: 'pr open', pr_number: 42 })).toMatchObject({ reported: true })
+    expect(giteaPullOf(runtime.store.tickets.get(ticket.id)!)).toBe(42)
+    expect(runtime.store.threads.get('gitea:42')?.subscriptions).toEqual([ticket.id])
+    await runTool(sessionId, 'orchestrator_report', { state: 'ready', summary: 'reviewed' })
+    expect(runtime.store.tickets.get(ticket.id)!.ended).toBeUndefined()
+    // The poller sees the merge and ends the ticket.
+    state.merged = true
+    await pollGitea(runtime.context(giteaKind))
+    expect(runtime.store.tickets.get(ticket.id)).toMatchObject({ ended: expect.objectContaining({ outcome: 'merged' }) })
+    expect(runtime.health.gitea?.state).toBe('ready')
+  })
 })

@@ -74,6 +74,8 @@ CI comes from commit statuses, because Gitea has no check-runs endpoint. The fir
 
 ## Live check
 
+`tests/runtime.spec.ts` also boots the real `Runtime` on a simulated DeepSeek Harness host with a Gitea deployment: setup resolves the instance, an Issue mention becomes a ticket, the worker's report binds its pull request, and the poller ends the ticket when that pull request merges.
+
 `tests/gitea-live.spec.ts` creates one Issue, polls it through the real Source, replies through the real Channel, checks that a repeated send does not duplicate the comment, and deletes the Issue. It is skipped unless all of these are set:
 
 ```sh
