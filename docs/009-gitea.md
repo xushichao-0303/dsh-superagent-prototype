@@ -78,6 +78,10 @@ CI comes from commit statuses, because Gitea has no check-runs endpoint. The fir
 
 A deployment watches one repository. Pointing an existing deployment at another one leaves the Threads it already follows — `gitea:<number>` — naming the old repository. The poller re-reads an Issue whose Thread URL names another instance or repository, correcting its `isPr`, URL and events instead of requesting the old repository's numbers. Triggers, cursors and Decisions still belong to the old repository, so a second repository is better served by a second profile with its own state directory.
 
+## Cleaning up
+
+An ended Ticket keeps its worktree: the directory the prepare command made still holds the branch's checkout. `scripts/cleanup-worktrees.py --profile <profile>` reports the ended Tickets whose directory is still a registered worktree of its clone, and `--apply` removes those worktrees. Branches stay, and anything it cannot verify — a directory that is not a worktree, or a live Ticket's — is left alone.
+
 ## Live check
 
 `tests/runtime.spec.ts` also boots the real `Runtime` on a simulated DeepSeek Harness host with a Gitea deployment: setup resolves the instance, an Issue mention becomes a ticket, the worker's report binds its pull request, and the poller ends the ticket when that pull request merges.
