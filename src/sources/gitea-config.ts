@@ -2,11 +2,14 @@
 import { z } from 'zod'
 import { Gitea } from '../infra/gitea.ts'
 
+// Every field defaults to empty so a freshly installed instance, which has no stored configuration, is still valid:
+// the registry parses an unconfigured kind and must not fail. Setup treats an incomplete set as "not configured".
 export const GiteaConfigSchema = z.object({
-  baseUrl: z.string().trim().url().describe('Instance root, such as http://gitea.example:3000'),
-  repository: z.string().trim().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, 'owner/name'),
-  tokenFile: z.string().trim().min(1),
-  account: z.string().trim().regex(/^[A-Za-z0-9_.-]+$/),
+  baseUrl: z.string().trim().regex(/^(https?:\/\/\S+)?$/, 'http(s)://host[:port]').default('')
+    .describe('Instance root, such as http://gitea.example:3000'),
+  repository: z.string().trim().regex(/^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?$/, 'owner/name').default(''),
+  tokenFile: z.string().trim().default(''),
+  account: z.string().trim().regex(/^[A-Za-z0-9_.-]*$/).default(''),
   bots: z.array(z.object({ id: z.string().trim().min(1) }).strict()).default([]),
   pollSeconds: z.number().int().min(10).max(3600).default(60),
   failuresBeforeError: z.number().int().min(1).max(20).default(3),

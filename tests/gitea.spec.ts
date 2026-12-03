@@ -68,6 +68,17 @@ const issue = (over: Record<string, unknown> = {}) => ({ id: 1, number: 1, title
 const comment = (id: number, login: string, body: string, at = '2026-01-02T00:00:00Z') => ({ id, body, user: { login },
   created_at: at, updated_at: at, html_url: `${BASE}/${REPO}/issues/1#issuecomment-${id}` })
 
+describe('gitea source install', () => {
+  it('accepts an instance with no stored configuration, so a fresh install is valid', () => {
+    // Installing the kind stores nothing; the Settings view and the registry both parse an empty config.
+    expect(giteaKind.schema.parse({})).toMatchObject({ baseUrl: '', repository: '', tokenFile: '', account: '', bots: [] })
+    const registry = new SourceRegistry(() => SettingsSchema.parse({}))
+    registry.register(giteaKind)
+    expect(registry.instances().find(instance => instance.id === 'gitea')).toMatchObject({ installed: true, enabled: true,
+      config: { baseUrl: '', repository: '' } })
+  })
+})
+
 describe('gitea trigger translation', () => {
   it('maps an issue mention to a trigger with the repository thread and reply address', () => {
     const trigger = issueTrigger(issue() as never, 'agent', [], BASE, REPO)

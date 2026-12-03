@@ -28,7 +28,9 @@ Setup chooses the Gitea deployment when the GitHub Source names no repository an
 
 Requirements: git 2.32 or later, a token with repository read and write, and an account the token belongs to that may push to the repository. The account's email (or `<account>@<instance host>` when the profile has none) is the commit email.
 
-Enable the `dsh-superagent-gitea` plugin in the profile's patch (`disabled: false`) and restart before filling the Gitea card under Sources; the setup agent in `SETUP.md` at the repository root covers the GitHub path only.
+Enable the `dsh-superagent-gitea` plugin in the profile's patch (`disabled: false`) and restart before filling the Gitea card under Sources; the setup agent in `SETUP.md` at the repository root covers the GitHub path only. Because a Gitea deployment resolves without GitHub, also disable the GitHub plugin there (`- id: dsh-superagent-github` with `disabled: true`), so no GitHub Source polls an empty configuration.
+
+Every configuration field defaults to empty, so a freshly installed instance — which stores no configuration — is valid and the Settings page still renders; Setup leaves it alone until the instance, repository, token file and account are all set.
 
 The Source fills the `DSH_SUPERAGENT_GITHUB_REPOSITORY`, `_ACCOUNT`, `_COMMIT_EMAIL` and `_NUMBER` variables the built-in prompts name, with the Gitea account and repository, so worker instructions stay shared between forges.
 
