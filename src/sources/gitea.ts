@@ -10,7 +10,7 @@ import type { Localized, SourceKind } from './kind.ts'
 import { z } from 'zod'
 import { GiteaConfigSchema, giteaClient, type GiteaConfig } from './gitea-config.ts'
 import { CommentSchema, IssueSchema, NotificationSchema, SOURCE, branchCiTrigger, ciTrigger, commentTrigger, giteaAddress, giteaPage,
-  issueTrigger, pullTrigger, type GiteaNotification } from './gitea-trigger.ts'
+  giteaRoot, issueTrigger, pullTrigger, type GiteaNotification } from './gitea-trigger.ts'
 import { entryAt, giteaChecks, giteaThreadContext, readEntries, readIssue, readPull } from './gitea-read.ts'
 import { observePull, pullsOf, readGiteaPull } from './gitea-pull.ts'
 import { ciCounts, ciFact, ciFailures, ciSummary } from './github-read.ts'
@@ -337,7 +337,10 @@ async function pollThreads(ctx: SourceContext, round: Round, config: GiteaConfig
     round.read.add(number)
     const since = ctx.state.get(KV.gitea.cursor(number)) ?? thread.createdAt
     let isPr = thread.meta.isPr === true
-    if (typeof thread.meta.isPr !== 'boolean' || typeof thread.meta.title !== 'string') {
+    // A state directory reused for another instance or repository leaves same-numbered threads behind: a URL outside this
+    // repository names the one it CAME from, so read the Issue again rather than trusting that thread's `isPr`.
+    const foreign = typeof thread.meta.url === 'string' && !thread.meta.url.startsWith(giteaRoot(config.baseUrl, config.repository))
+    if (foreign || typeof thread.meta.isPr !== 'boolean' || typeof thread.meta.title !== 'string') {
       const issue = await readIssue(giteaClient(config), config.repository, number)
       isPr = !!issue.pull_request
       ctx.threads.patch(thread.key, { number, isPr, url: issue.html_url })

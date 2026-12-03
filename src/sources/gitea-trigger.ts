@@ -9,8 +9,10 @@ export const giteaChannel = (number: number, url?: string, discussion?: number):
   ({ source: SOURCE, thread: `${SOURCE}:${number}`,
     address: { number: String(number), ...(url ? { url } : {}), ...(discussion ? { discussion: String(discussion) } : {}) } })
 /** Web page of an issue or pull request on the instance. */
+/** The web root of one repository on an instance, with one trailing slash. */
+export const giteaRoot = (baseUrl: string, repository: string): string => `${baseUrl.replace(/\/+$/, '')}/${repository}/`
 export const giteaPage = (baseUrl: string, repository: string, number: number, pr = false): string =>
-  `${baseUrl.replace(/\/+$/, '')}/${repository}/${pr ? 'pulls' : 'issues'}/${number}`
+  `${giteaRoot(baseUrl, repository)}${pr ? 'pulls' : 'issues'}/${number}`
 /**
  * Parses a web or API URL for an Issue or PR in `repository`; returns undefined for other URLs or repositories.
  * The instance may sit under a sub-path, so the instance root given in the configuration is matched literally.

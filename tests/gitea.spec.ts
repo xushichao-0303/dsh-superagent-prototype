@@ -138,6 +138,29 @@ describe('gitea polling', () => {
     expect(h.store.get(KV.gitea.since)).toBeTruthy()
     expect(h.store.get(KV.gitea.cursor(1))).toBeTruthy()
   })
+
+  it('re-reads an Issue whose Thread metadata names another instance or repository', async () => {
+    const h = host()
+    const now = new Date().toISOString()
+    // A state directory reused for another instance leaves same-numbered threads behind; this one claims a PR elsewhere.
+    h.store.threads.save({ key: 'gitea:1', ref: { source: 'gitea', id: '1' }, createdAt: now, lastAt: now,
+      subscriptions: ['t1'], correlated: [], pending: [],
+      meta: { number: 1, isPr: true, title: 'Fix it', url: 'http://stale.test:3000/other/repo/pulls/1' } })
+    h.store.tickets.save({ id: 't1', title: 'Fix it', decisionId: 'd',
+      mandate: { strength: 'explicit', policyVersion: '', basis: { via: 'listed' }, actor: { source: 'gitea', id: 'alice' }, scope: '' },
+      channels: [], assignments: [], inputs: [], undelivered: [], createdAt: now, updatedAt: now,
+      origin: { triggerId: 'tr', triggerIds: ['tr'] } })
+    const calls = routes({
+      [`/repos/${REPO}/notifications`]: () => [],
+      [`/repos/${REPO}/issues/1`]: () => issue(),
+      [`/repos/${REPO}/issues/1/comments`]: () => [],
+    })
+    await pollRound(h.ctx)
+    expect(h.store.threads.get('gitea:1')?.meta).toMatchObject({ isPr: false, url: `${BASE}/${REPO}/issues/1` })
+    expect(h.store.threads.get('gitea:1')?.meta.pollError).toBeUndefined()
+    // The stale metadata said this number was a PR; reading its reviews would have failed with 404.
+    expect(calls.some(call => call.includes('/pulls/1/reviews'))).toBe(false)
+  })
 })
 
 describe('gitea channel', () => {

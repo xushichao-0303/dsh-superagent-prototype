@@ -76,7 +76,7 @@ CI comes from commit statuses, because Gitea has no check-runs endpoint. The fir
 
 ## Changing the repository
 
-A deployment watches one repository. Pointing an existing deployment at another one leaves the Threads it already follows — `gitea:<number>` — naming the old repository, so the poller asks the new instance for those numbers and records a `404` on each until a person unsubscribes them from the Ticket page. A second repository is better served by a second profile with its own state directory.
+A deployment watches one repository. Pointing an existing deployment at another one leaves the Threads it already follows — `gitea:<number>` — naming the old repository. The poller re-reads an Issue whose Thread URL names another instance or repository, correcting its `isPr`, URL and events instead of requesting the old repository's numbers. Triggers, cursors and Decisions still belong to the old repository, so a second repository is better served by a second profile with its own state directory.
 
 ## Live check
 
