@@ -85,6 +85,8 @@ describe('gitea trigger translation', () => {
     expect(trigger).toMatchObject({ source: 'gitea', threads: [{ source: 'gitea', id: '1' }], actor: { source: 'gitea', id: 'alice' },
       human: true, addressed: 'mention', channel: { source: 'gitea', thread: 'gitea:1', address: { number: '1' } } })
     expect(issueTrigger(issue({ body: 'no mention' }) as never, 'agent', [], BASE, REPO)).not.toHaveProperty('addressed')
+    // A title mention addresses the agent too: Gitea may not notify one written only there.
+    expect(issueTrigger(issue({ title: '@agent fix it', body: '' }) as never, 'agent', [], BASE, REPO)).toMatchObject({ addressed: 'mention' })
     expect(issueTrigger(issue({ user: { login: 'robot' } }) as never, 'agent', [{ id: 'robot' }], BASE, REPO).human).toBe(false)
   })
   it('keeps comment ids stable across polls and names the review thread on an inline reply', () => {

@@ -119,10 +119,13 @@ export function commentTrigger(comment: GiteaComment | GiteaReview, ref: { numbe
 export function issueTrigger(issue: Pick<GiteaIssue, 'number' | 'title' | 'body' | 'user' | 'created_at' | 'html_url'>, account: string,
   bots: readonly { id: string }[], baseUrl: string, repository: string): Trigger {
   const body = issue.body ?? ''
+  // Gitea parses mentions in the body, and its notification timer may miss one written only in the title; the issue's own
+  // text is the title and the body, so a mention in either addresses the agent.
+  const addressedToAgent = mentions(`${issue.title}\n${body}`, account)
   const url = issue.html_url || giteaPage(baseUrl, repository, issue.number)
   return { id: key('gitea-issue', String(issue.number)), source: SOURCE, threads: [{ source: SOURCE, id: String(issue.number) }],
     ...author(issue.user, account, bots), at: issue.created_at, text: `${issue.title}\n\n${body}`,
-    ...(mentions(body, account) ? { addressed: 'mention' as const } : {}),
+    ...(addressedToAgent ? { addressed: 'mention' as const } : {}),
     channel: giteaChannel(issue.number, url), url, meta: { number: issue.number, isPr: false, kind: 'issue' } }
 }
 /** Builds the trigger for a newly opened PR's title and description. */
