@@ -74,6 +74,10 @@ A Ticket follows its origin pull request, or an agent pull request on a branch w
 
 CI comes from commit statuses, because Gitea has no check-runs endpoint. The first read of a pull request or of the default branch is a baseline; later changes become Triggers (`gitea-ci`) and a thread fact, so a worker can wait for CI. A status context counts by its newest report.
 
+## Changing the repository
+
+A deployment watches one repository. Pointing an existing deployment at another one leaves the Threads it already follows — `gitea:<number>` — naming the old repository, so the poller asks the new instance for those numbers and records a `404` on each until a person unsubscribes them from the Ticket page. A second repository is better served by a second profile with its own state directory.
+
 ## Live check
 
 `tests/runtime.spec.ts` also boots the real `Runtime` on a simulated DeepSeek Harness host with a Gitea deployment: setup resolves the instance, an Issue mention becomes a ticket, the worker's report binds its pull request, and the poller ends the ticket when that pull request merges.
